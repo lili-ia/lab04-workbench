@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+**/__pycache__
+docs
+tests
+e2e
+workbench.db
+chroma_data
+*.zip

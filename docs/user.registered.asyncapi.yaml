@@ -1,0 +1,78 @@
+asyncapi: 3.0.0
+info:
+  title: Контракт події user.registered
+  version: 1.0.0
+  description: Обрано RabbitMQ Stream для забезпечення незалежного читання подій аналітикою
+    та сервісом листів, а також для збереження історії подій протягом 30 днів [[RabbitMQ Streams#Чим
+    Stream відрізняється від звичайної черги?]]. Порядок подій для підрахунку реєстрацій не
+    є критичним, тому ключ сортування не використовується. Тип Stream дозволяє повторно зчитувати
+    дані при необхідності, що важливо для аналітичних сервісів.
+  x-assumptions:
+  - Навантаження становить до 5 подій на секунду [[Вибір брокера#Що обрано і чому?]].
+  - Сервіс welcome-email-service отримує email користувача через окремий API-запит до account-service
+    за ідентифікатором користувача (userKey).
+  - Сервіс analytics-service впроваджує ідемпотентну обробку подій за допомогою eventId для
+    уникнення дублювання при повторному читанні.
+  - Поле userKey є достатнім для ідентифікації користувача без розкриття чутливих персональних
+    даних у самому потоці.
+  - Сервіс analytics-service зберігає стан реєстрацій за годину [[Стан і контрольні точки#Що
+    таке стан обробника]].
+defaultContentType: application/json
+channels:
+  userRegistered:
+    address: user.registered
+    messages:
+      userRegistered:
+        $ref: '#/components/messages/userRegistered'
+    x-rabbitmq-queue:
+      type: stream
+      arguments:
+        x-queue-type: stream
+        x-max-age: 30D
+    x-consumers:
+    - welcome-email-service (send greeting emails)
+    - analytics-service (calculate registrations count per hour)
+operations:
+  publishUserRegistered:
+    action: send
+    channel:
+      $ref: '#/channels/userRegistered'
+    summary: Подію публікує account-service
+components:
+  messages:
+    userRegistered:
+      name: user.registered
+      payload:
+        type: object
+        required:
+        - eventId
+        - occurredAt
+        - schemaVersion
+        - userKey
+        - registrationSource
+        properties:
+          eventId:
+            type: string
+            format: uuid
+            description: Унікальний ідентифікатор події для відстеження та забезпечення ідемпотентності
+          occurredAt:
+            type: string
+            format: date-time
+            description: Точний час реєстрації в форматі UTC
+          schemaVersion:
+            type: integer
+            description: Версія контракту події
+          userKey:
+            type: string
+            description: Унікальний ідентифікатор користувача в системі для цілей ідентифікації
+            x-personal-data: true
+          registrationSource:
+            type: string
+            description: Канал, через який користувач здійснив реєстрацію
+      examples:
+      - payload:
+          eventId: 550e8400-e29b-41d4-a716-446655440000
+          occurredAt: '2023-10-27T10:00:00Z'
+          schemaVersion: 1
+          userKey: user-uuid-12345
+          registrationSource: web-site
